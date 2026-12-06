@@ -111,8 +111,15 @@ class PlayerController(
     fun selectTrack(type: Int, id: String?) {
         val builder = player.trackSelectionParameters.buildUpon()
         val override = if (id == null) null else overrideFor(type, id)
-        if (override != null) builder.addOverride(override) else {
-            builder.clearOverridesOfType(type)
+        // Exactly one track per type may stay overridden. Keeping the previous
+        // override caused English subtitles to remain active after picking
+        // Polish (and two subtitle tracks could render on top of each other).
+        builder.clearOverridesOfType(type)
+        if (id == null) {
+            builder.setTrackTypeDisabled(type, true)
+        } else {
+            builder.setTrackTypeDisabled(type, false)
+            if (override != null) builder.addOverride(override)
         }
         player.trackSelectionParameters = builder.build()
     }

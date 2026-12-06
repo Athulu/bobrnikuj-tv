@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -43,6 +46,7 @@ import pl.bobrnikuj.tv.R
 import pl.bobrnikuj.tv.data.AppLanguage
 import pl.bobrnikuj.tv.data.AppSettings
 import pl.bobrnikuj.tv.domain.DownloadItem
+import pl.bobrnikuj.tv.domain.DownloadStatus
 import pl.bobrnikuj.tv.domain.Episode
 import pl.bobrnikuj.tv.domain.EpisodeMeta
 import pl.bobrnikuj.tv.domain.MediaKind
@@ -52,6 +56,7 @@ import pl.bobrnikuj.tv.ui.components.CachedImage
 import pl.bobrnikuj.tv.ui.components.formatBytes
 import pl.bobrnikuj.tv.ui.theme.BobrAccent
 import pl.bobrnikuj.tv.ui.theme.BobrFocus
+import kotlinx.coroutines.delay
 
 @Composable
 fun SeriesDetailScreen(
@@ -62,12 +67,23 @@ fun SeriesDetailScreen(
     val container = (context.applicationContext as BobrnikujApp).container
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val downloads by container.downloadManager.items.collectAsState()
+    val downloadsLoaded by container.downloadManager.itemsLoaded.collectAsState()
 
     var series by remember { mutableStateOf<Series?>(null) }
     var libraryLoaded by remember { mutableStateOf(false) }
     var meta by remember { mutableStateOf<SeriesMeta?>(null) }
     var selectedSeason by remember { mutableStateOf(1) }
     val episodeMetas = remember { mutableStateMapOf<Long, EpisodeMeta>() }
+    val seasonListState = rememberLazyListState()
+    val episodeListState = rememberLazyListState()
+    val seasonFocusRequester = remember { FocusRequester() }
+    val episodeFocusRequester = remember { FocusRequester() }
+    var focusTarget by remember(seriesFolderId) {
+        mutableStateOf<InitialFocusTarget?>(null)
+    }
+    var initialFocusPlanned by remember(seriesFolderId) { mutableStateOf(false) }
+    var initialFocusApplied by remember(seriesFolderId) { mutableStateOf(false) }
+    var allowSeasonFocusSelection by remember(seriesFolderId) { mutableStateOf(false) }
 
     val lang = if (settings.language == AppLanguage.POLISH) "pl-PL" else "en"
 
@@ -95,6 +111,72 @@ fun SeriesDetailScreen(
         val s = series ?: return@LaunchedEffect
         if (s.seasons.none { it.number == selectedSeason }) {
             selectedSeason = s.seasons.firstOrNull()?.number ?: 1
+        }
+    }
+
+    // On entry: highest season containing a downloaded episode, and the
+    // highest downloaded episode in it. With no downloads -> Season 1.
+    LaunchedEffect(series?.folderId, downloadsLoaded) {
+        val s = series ?: return@LaunchedEffect
+        if (!downloadsLoaded || initialFocusPlanned) return@LaunchedEffect
+        initialFocusPlanned = true
+        val downloadedEpisodes = s.episodes.filter { episode ->
+            downloads.any {
+                it.fileId == episode.file.fileId && it.status == DownloadStatus.DONE
+            }
+        }
+        val targetSeasonNumber = downloadedEpisodes.maxOfOrNull { it.seasonNumber } ?: 1
+        val availableSeasons = s.seasons.map { it.number }
+        val effectiveSeason = when {
+            targetSeasonNumber in availableSeasons -> targetSeasonNumber
+            downloadedEpisodes.isEmpty() ->
+                if (1 in availableSeasons) 1 else availableSeasons.minOrNull() ?: 1
+            else -> availableSeasons.minOrNull() ?: 1
+        }
+        selectedSeason = effectiveSeason
+        val targetEpisode = downloadedEpisodes
+            .filter { it.seasonNumber == effectiveSeason }
+            .maxByOrNull { it.episodeNumber }
+        val firstEpisodeWhenNoSeasonBar = if (s.seasons.size <= 1) {
+            s.episodes.filter { it.seasonNumber == effectiveSeason }
+                .minByOrNull { it.episodeNumber }?.file?.fileId
+        } else null
+        focusTarget = when {
+            targetEpisode != null -> InitialFocusTarget.Episode(targetEpisode.file.fileId)
+            firstEpisodeWhenNoSeasonBar != null -> InitialFocusTarget.Episode(firstEpisodeWhenNoSeasonBar)
+            else -> InitialFocusTarget.Season(effectiveSeason)
+        }
+    }
+
+    LaunchedEffect(focusTarget, selectedSeason, meta) {
+        val target = focusTarget ?: return@LaunchedEffect
+        val s = series ?: return@LaunchedEffect
+        if (initialFocusApplied) return@LaunchedEffect
+        when (target) {
+            is InitialFocusTarget.Episode -> {
+                val episodes = s.episodes
+                    .filter { it.seasonNumber == selectedSeason }
+                    .sortedBy { it.episodeNumber }
+                val index = episodes.indexOfFirst { it.file.fileId == target.fileId }
+                if (index >= 0) {
+                    episodeListState.scrollToItem(index)
+                    delay(80)
+                    runCatching { episodeFocusRequester.requestFocus() }
+                    allowSeasonFocusSelection = true
+                    initialFocusApplied = true
+                }
+            }
+            is InitialFocusTarget.Season -> {
+                val seasons = s.seasons.sortedBy { it.number }
+                val index = seasons.indexOfFirst { it.number == target.number }
+                if (index >= 0) {
+                    seasonListState.scrollToItem(index)
+                    delay(80)
+                    runCatching { seasonFocusRequester.requestFocus() }
+                    allowSeasonFocusSelection = true
+                    initialFocusApplied = true
+                }
+            }
         }
     }
 
@@ -166,6 +248,7 @@ fun SeriesDetailScreen(
         ) {
             if (show.seasons.size > 1) {
                 LazyRow(
+                    state = seasonListState,
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -174,10 +257,20 @@ fun SeriesDetailScreen(
                         val selected = season.number == selectedSeason
                         Button(
                             onClick = { selectedSeason = season.number },
-                            modifier = Modifier.onFocusChanged { focus ->
-                                // D-pad left/right changes seasons immediately.
-                                if (focus.isFocused) selectedSeason = season.number
-                            },
+                            modifier = Modifier
+                                .then(
+                                    if (focusTarget is InitialFocusTarget.Season &&
+                                        (focusTarget as InitialFocusTarget.Season).number == season.number
+                                    ) {
+                                        Modifier.focusRequester(seasonFocusRequester)
+                                    } else Modifier
+                                )
+                                .onFocusChanged { focus ->
+                                    // D-pad left/right changes seasons immediately.
+                                    if (focus.isFocused && allowSeasonFocusSelection) {
+                                        selectedSeason = season.number
+                                    }
+                                },
                             colors = if (selected) {
                                 ButtonDefaults.colors(
                                     containerColor = BobrAccent,
@@ -204,6 +297,7 @@ fun SeriesDetailScreen(
                 }
             }
             LazyColumn(
+                state = episodeListState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
@@ -216,6 +310,11 @@ fun SeriesDetailScreen(
                         episode = episode,
                         meta = episodeMetas[episode.file.fileId],
                         download = downloads.firstOrNull { it.fileId == episode.file.fileId },
+                        modifier = if (focusTarget is InitialFocusTarget.Episode &&
+                            (focusTarget as InitialFocusTarget.Episode).fileId == episode.file.fileId
+                        ) {
+                            Modifier.focusRequester(episodeFocusRequester)
+                        } else Modifier,
                         onClick = {
                             onVideoClicked(
                                 container = container,
@@ -237,11 +336,12 @@ private fun EpisodeRow(
     episode: Episode,
     meta: EpisodeMeta?,
     download: DownloadItem?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Card(
         onClick = onClick,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(104.dp),
         colors = CardDefaults.colors(
@@ -301,4 +401,9 @@ private fun EpisodeRow(
             )
         }
     }
+}
+
+private sealed interface InitialFocusTarget {
+    data class Episode(val fileId: Long) : InitialFocusTarget
+    data class Season(val number: Int) : InitialFocusTarget
 }

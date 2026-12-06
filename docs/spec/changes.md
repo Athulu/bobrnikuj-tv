@@ -36,3 +36,10 @@
   controller visibility, subtitles use transparent background + black outline,
   selected/focused audio & subtitle rows use the accent highlight; in-player
   Back buttons removed (remote Back only).
+- 2026-12-06 Series/player navigation refinement: entry focus goes to the
+  highest downloaded episode of the highest downloaded season (Season 1 when
+  nothing is downloaded); seasons switch on focus; track chooser is a compact
+  focus-trapped dialog; exactly one audio/subtitle override is active (fixes
+  English→Polish switching and overlapping cues); top player bar hides in sync
+  with the native controls; Back hides controls/dialogs first and exits only
+  from the hidden state.

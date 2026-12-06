@@ -55,6 +55,8 @@ class DownloadManager(
 
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
+    private val _itemsLoaded = MutableStateFlow(false)
+    val itemsLoaded: StateFlow<Boolean> = _itemsLoaded.asStateFlow()
 
     private val queue = ArrayDeque<DownloadRequest>()
     private val enqueueMutex = Mutex()
@@ -66,6 +68,7 @@ class DownloadManager(
         scope.launch {
             db.downloadDao().observeAll().collect { entities ->
                 _items.value = entities.map { it.toDomain() }
+                _itemsLoaded.value = true
             }
         }
     }
