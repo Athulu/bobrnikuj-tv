@@ -40,6 +40,27 @@ with audio-track and subtitle selection.
   contract is specified in `docs/spec/companion-app.md`; repositories are
   split so the v2 TV server can reuse them.
 
+## Szybki start (Windows)
+
+```powershell
+git clone https://github.com/Athulu/bobrnikuj-tv.git
+cd bobrnikuj-tv
+
+Copy-Item app\src\main\assets\bobrnikuj.properties.example app\src\main\assets\bobrnikuj.properties
+# Uzupełnij user=, password= i tmdb_api_key= w utworzonym pliku.
+
+$env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
+.\gradlew.bat :app:assembleRelease
+
+adb connect <IP_TELEWIZORA>:5555
+adb install -r app\build\outputs\apk\release\app-release.apk
+```
+
+Prawdziwy `bobrnikuj.properties` jest ignorowany przez git. Można go też
+pominąć — aplikacja pokaże wtedy ekran logowania, a klucz TMDB można wpisać
+w Ustawieniach. Szczegóły instalacji na Chromecast/Xiaomi/Fire TV:
+[INSTALL.md](INSTALL.md).
+
 ## Build
 
 Requirements: JDK 17+ (Android Studio JBR works), Android SDK with platform
