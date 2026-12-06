@@ -20,7 +20,7 @@ with audio-track and subtitle selection.
   single-season shows list episodes directly.
 - TMDB metadata: posters, backdrops, overviews, episode titles and stills —
   in English by default, Polish selectable; cached permanently per language.
-  "Change match" re-picks the title.
+  Matching is automatic and cached; no manual confirmation step is needed.
 - Downloads: click to download, click again to cancel, single-active queue,
   resume via HTTP Range, progress badges, Downloads tab.
 - Instant start: the last chomikuj snapshot is cached locally, so the library
