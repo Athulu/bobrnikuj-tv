@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bobrnikuj TV</string>
+
+    <!-- Login -->
+    <string name="login_welcome">Welcome to Bobrnikuj TV</string>
+    <string name="login_subtitle">Sign in to your chomikuj.pl account</string>
+    <string name="login_username">Username</string>
+    <string name="login_password">Password</string>
+    <string name="login_action">Sign in</string>
+    <string name="login_signing_in">Signing in…</string>
+    <string name="login_error">Sign-in failed. Check your credentials.</string>
+    <string name="login_error_network">No network connection.</string>
+    <string name="login_remember_note">Your credentials are stored securely on this device.</string>
+    <string name="login_forgot">Credentials are only sent to chomikuj.pl servers.</string>
+
+    <!-- Navigation / tabs -->
+    <string name="tab_movies">Movies</string>
+    <string name="tab_series">Series</string>
+    <string name="tab_downloads">Downloads</string>
+    <string name="tab_settings">Settings</string>
+
+    <!-- Library -->
+    <string name="library_loading">Loading library…</string>
+    <string name="library_error">Could not load the library.</string>
+    <string name="library_retry">Retry</string>
+    <string name="library_empty">Nothing here yet.</string>
+    <string name="movies_empty">No videos found in the Movies folder.</string>
+    <string name="series_empty">No series found in the Series folder.</string>
+    <string name="season_count_one">%1$d season</string>
+    <string name="season_count_many">%1$d seasons</string>
+    <string name="episode_number">Episode %1$d</string>
+    <string name="season_number">Season %1$d</string>
+    <string name="refresh">Refresh</string>
+    <string name="change_match">Change match</string>
+    <string name="pick_match_title">Pick the right title</string>
+    <string name="no_metadata">No description available</string>
+    <string name="not_matched">No metadata match</string>
+
+    <!-- Downloads -->
+    <string name="download_queued">Queued</string>
+    <string name="download_downloading">Downloading</string>
+    <string name="download_done">Downloaded</string>
+    <string name="download_error">Failed</string>
+    <string name="download_cancel">Cancel</string>
+    <string name="download_retry">Retry</string>
+    <string name="download_play">Play</string>
+    <string name="download_delete">Delete</string>
+    <string name="downloads_empty">No downloads yet. Pick a movie or episode to download it.</string>
+    <string name="download_blocked">Download blocked by the server. Try again later.</string>
+    <string name="download_error_generic">Download failed. Check your network.</string>
+    <string name="download_expired_info">Downloads are removed %1$d days after they finish.</string>
+    <string name="download_click_to_cancel">Press OK again to cancel this download</string>
+    <string name="download_in_progress">%1$d%%</string>
+    <string name="storage_free">%1$s free</string>
+    <string name="storage_used">%1$s used by downloads</string>
+
+    <!-- Storage dialog -->
+    <string name="storage_title">Not enough space</string>
+    <string name="storage_needed">Needed: %1$s</string>
+    <string name="storage_to_free">To free: %1$s</string>
+    <string name="storage_missing">Still missing: %1$s</string>
+    <string name="storage_hint">Select downloaded files to delete and make room for the new download.</string>
+    <string name="storage_confirm">Free space and download</string>
+    <string name="storage_keep">Cancel</string>
+    <string name="storage_nothing_to_free">No downloaded files available to free space. Cancel and remove something in Downloads first.</string>
+    <string name="storage_size_of_file">%1$s · downloaded %2$s</string>
+
+    <!-- Settings -->
+    <string name="settings_language">Language</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_polish">Polski</string>
+    <string name="settings_retention">Auto-delete downloads after (days)</string>
+    <string name="settings_reserve">Keep free space (MB)</string>
+    <string name="settings_tmdb_key">TMDB API key</string>
+    <string name="settings_tmdb_key_hint">API Key (v3) or Read Access Token (v4)</string>
+    <string name="settings_tmdb_from_config">Using the TMDB key compiled into the APK (bobrnikuj.properties). Saving a key above overrides it.</string>
+    <string name="settings_audio_language">Preferred audio language</string>
+    <string name="settings_audio_polish">Polish</string>
+    <string name="settings_audio_english">English</string>
+    <string name="settings_audio_original">Original</string>
+    <string name="settings_srt">Download sidecar subtitles (.srt) with videos</string>
+    <string name="settings_delete_all">Delete all downloads</string>
+    <string name="settings_delete_expired">Delete expired downloads</string>
+    <string name="settings_logout">Sign out</string>
+    <string name="settings_account">Signed in as %1$s</string>
+    <string name="settings_about">Bobrnikuj TV 0.1 · unofficial chomikuj client</string>
+    <string name="settings_language_restart">Language changes apply immediately; descriptions refresh in the new language.</string>
+
+    <!-- Player -->
+    <string name="player_audio_track">Audio track</string>
+    <string name="player_subtitles">Subtitles</string>
+    <string name="player_off">Off</string>
+    <string name="player_resume">Resume from %1$s?</string>
+    <string name="player_resume_yes">Resume</string>
+    <string name="player_resume_no">From the beginning</string>
+    <string name="player_ok_hint">OK — play/pause · ◀ ▶ — ±10 s</string>
+
+    <!-- Errors -->
+    <string name="error_offline">You are offline. Downloaded items are still available.</string>
+    <string name="error_session_expired">Session expired. Please sign in again.</string>
+
+    <!-- Delete confirmation -->
+    <string name="confirm_delete_title">Delete %1$s?</string>
+    <string name="confirm_delete_body">This removes the local file only. Nothing is deleted on chomikuj.pl.</string>
+    <string name="confirm_delete_yes">Delete</string>
+    <string name="confirm_delete_no">Keep</string>
+    <string name="nav_back">Back</string>
+    <string name="settings_confirm_delete_all_title">Delete all downloads?</string>
+    <string name="settings_confirm_delete_all_body">All local files will be removed. Nothing is deleted on chomikuj.pl.</string>
+    <string name="settings_deleted">Done</string>
+</resources>

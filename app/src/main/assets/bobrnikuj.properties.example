@@ -1,0 +1,18 @@
+# Bobrnikuj TV — build-time configuration template.
+#
+# Copy this file to `bobrnikuj.properties` in the same directory and fill in
+# the values. The real file is git-ignored and must NEVER be committed.
+#
+# Empty values are valid: the app builds, shows the normal login screen and
+# uses the TMDB key entered in Settings.
+#
+# tmdb_api_key accepts both:
+#   - API Key (v3)
+#   - API Read Access Token (v4, starts with eyJ...)
+#
+# SECURITY: values compiled into an APK are extractable from the APK.
+# Do not publish an APK built with your real chomikuj password.
+
+user=
+password=
+tmdb_api_key=

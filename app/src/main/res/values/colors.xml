@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bobr_background">#100B08</color>
+    <color name="bobr_icon_background">#0B0A0B</color>
+    <color name="bobr_body">#8A5A35</color>
+    <color name="bobr_dark">#5C3A22</color>
+    <color name="bobr_accent">#C98B54</color>
+    <color name="bobr_ivory">#F2E9E0</color>
+</resources>

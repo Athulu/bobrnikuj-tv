@@ -1,0 +1,52 @@
+# ---------------------------------------------------------------------------
+# Secrets / local configuration (never commit these)
+# ---------------------------------------------------------------------------
+local.properties
+app/src/main/assets/bobrnikuj.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+*.secret
+
+# ---------------------------------------------------------------------------
+# Android / Gradle build output
+# ---------------------------------------------------------------------------
+.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+output.json
+release/
+test-results/
+
+# ---------------------------------------------------------------------------
+# Generated test data / scratch files
+# ---------------------------------------------------------------------------
+.tmp/
+tmp/
+tools/seed/work/
+*.log
+
+# ---------------------------------------------------------------------------
+# IDE / OS
+# ---------------------------------------------------------------------------
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+.vscode/

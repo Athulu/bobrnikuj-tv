@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Bobrnikuj TV</string>
+
+    <string name="login_welcome">Witaj w Bobrnikuj TV</string>
+    <string name="login_subtitle">Zaloguj się na swoje konto chomikuj.pl</string>
+    <string name="login_username">Login</string>
+    <string name="login_password">Hasło</string>
+    <string name="login_action">Zaloguj się</string>
+    <string name="login_signing_in">Logowanie…</string>
+    <string name="login_error">Logowanie nie powiodło się. Sprawdź dane.</string>
+    <string name="login_error_network">Brak połączenia z siecią.</string>
+    <string name="login_remember_note">Twoje dane są bezpiecznie zapisane na tym urządzeniu.</string>
+    <string name="login_forgot">Dane logowania trafiają wyłącznie do serwerów chomikuj.pl.</string>
+
+    <string name="tab_movies">Filmy</string>
+    <string name="tab_series">Seriale</string>
+    <string name="tab_downloads">Pobrane</string>
+    <string name="tab_settings">Ustawienia</string>
+
+    <string name="library_loading">Wczytywanie biblioteki…</string>
+    <string name="library_error">Nie udało się wczytać biblioteki.</string>
+    <string name="library_retry">Spróbuj ponownie</string>
+    <string name="library_empty">Tu na razie nic nie ma.</string>
+    <string name="movies_empty">Brak filmów w folderze Filmy.</string>
+    <string name="series_empty">Brak seriali w folderze Seriale.</string>
+    <string name="season_count_one">%1$d sezon</string>
+    <string name="season_count_many">%1$d sezonów</string>
+    <string name="episode_number">Odcinek %1$d</string>
+    <string name="season_number">Sezon %1$d</string>
+    <string name="refresh">Odśwież</string>
+    <string name="change_match">Zmień dopasowanie</string>
+    <string name="pick_match_title">Wybierz właściwy tytuł</string>
+    <string name="no_metadata">Brak opisu</string>
+    <string name="not_matched">Brak dopasowania metadanych</string>
+
+    <string name="download_queued">W kolejce</string>
+    <string name="download_downloading">Pobieranie</string>
+    <string name="download_done">Pobrane</string>
+    <string name="download_error">Błąd</string>
+    <string name="download_cancel">Anuluj</string>
+    <string name="download_retry">Spróbuj ponownie</string>
+    <string name="download_play">Odtwórz</string>
+    <string name="download_delete">Usuń</string>
+    <string name="downloads_empty">Brak pobranych plików. Wybierz film lub odcinek, aby go pobrać.</string>
+    <string name="download_blocked">Serwer zablokował pobieranie. Spróbuj później.</string>
+    <string name="download_error_generic">Pobieranie nie powiodło się. Sprawdź sieć.</string>
+    <string name="download_expired_info">Pobrane pliki są usuwane %1$d dni po pobraniu.</string>
+    <string name="download_click_to_cancel">Naciśnij OK ponownie, aby anulować pobieranie</string>
+    <string name="download_in_progress">%1$d%%</string>
+    <string name="storage_free">Wolne: %1$s</string>
+    <string name="storage_used">Pobrane zajmują: %1$s</string>
+
+    <string name="storage_title">Za mało miejsca</string>
+    <string name="storage_needed">Potrzebne: %1$s</string>
+    <string name="storage_to_free">Do zwolnienia: %1$s</string>
+    <string name="storage_missing">Brakuje jeszcze: %1$s</string>
+    <string name="storage_hint">Zaznacz pobrane pliki do usunięcia, aby zrobić miejsce na nowe pobieranie.</string>
+    <string name="storage_confirm">Zwolnij miejsce i pobierz</string>
+    <string name="storage_keep">Anuluj</string>
+    <string name="storage_nothing_to_free">Brak pobranych plików do zwolnienia. Anuluj i usuń coś najpierw w zakładce Pobrane.</string>
+    <string name="storage_size_of_file">%1$s · pobrano %2$s</string>
+
+    <string name="settings_language">Język</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_polish">Polski</string>
+    <string name="settings_retention">Usuń pobrane po (dniach)</string>
+    <string name="settings_reserve">Zachowaj wolne miejsce (MB)</string>
+    <string name="settings_tmdb_key">Klucz API TMDB</string>
+    <string name="settings_tmdb_key_hint">API Key (v3) lub Read Access Token (v4)</string>
+    <string name="settings_tmdb_from_config">Używany jest klucz TMDB wkompilowany w APK (bobrnikuj.properties). Zapisanie klucza powyżej go nadpisze.</string>
+    <string name="settings_audio_language">Preferowany język audio</string>
+    <string name="settings_audio_polish">Polski</string>
+    <string name="settings_audio_english">Angielski</string>
+    <string name="settings_audio_original">Oryginalny</string>
+    <string name="settings_srt">Pobieraj napisy .srt obok filmów</string>
+    <string name="settings_delete_all">Usuń wszystkie pobrane</string>
+    <string name="settings_delete_expired">Usuń przeterminowane</string>
+    <string name="settings_logout">Wyloguj się</string>
+    <string name="settings_account">Zalogowano jako %1$s</string>
+    <string name="settings_about">Bobrnikuj TV 0.1 · nieoficjalny klient chomikuj</string>
+    <string name="settings_language_restart">Zmiana języka działa natychmiast; opisy odświeżą się w nowym języku.</string>
+
+    <string name="player_audio_track">Ścieżka dźwiękowa</string>
+    <string name="player_subtitles">Napisy</string>
+    <string name="player_off">Wyłączone</string>
+    <string name="player_resume">Wznowić od %1$s?</string>
+    <string name="player_resume_yes">Wznów</string>
+    <string name="player_resume_no">Od początku</string>
+    <string name="player_ok_hint">OK — odtwórz/pauza · ◀ ▶ — ±10 s</string>
+
+    <string name="error_offline">Brak połączenia. Pobrane pliki nadal są dostępne.</string>
+    <string name="error_session_expired">Sesja wygasła. Zaloguj się ponownie.</string>
+
+    <string name="confirm_delete_title">Usunąć %1$s?</string>
+    <string name="confirm_delete_body">Usuwa tylko plik lokalny. Na chomikuj.pl nic nie znika.</string>
+    <string name="confirm_delete_yes">Usuń</string>
+    <string name="confirm_delete_no">Zostaw</string>
+    <string name="nav_back">Wstecz</string>
+    <string name="settings_confirm_delete_all_title">Usunąć wszystkie pobrane?</string>
+    <string name="settings_confirm_delete_all_body">Wszystkie pliki lokalne zostaną usunięte. Na chomikuj.pl nic nie znika.</string>
+    <string name="settings_deleted">Gotowe</string>
+</resources>
