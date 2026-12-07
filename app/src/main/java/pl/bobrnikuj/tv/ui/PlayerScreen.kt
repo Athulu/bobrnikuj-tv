@@ -1,9 +1,13 @@
 package pl.bobrnikuj.tv.ui
 
 import android.content.Context
+import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +41,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,10 +78,29 @@ import pl.bobrnikuj.tv.ui.theme.BobrSurface
 private class BobrPlayerView(
     context: Context,
     private val onKeyDown: (KeyEvent) -> Boolean,
+    private val onBackKey: () -> Unit,
 ) : PlayerView(context) {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode != KeyEvent.KEYCODE_BACK) {
-            if (onKeyDown(event)) return true
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    onBackKey()
+                    return true
+                }
+                if (onKeyDown(event)) return true
+            }
+            KeyEvent.ACTION_UP -> {
+                // Media3 force-shows the controller on ANY D-pad key event
+                // while it is not fully visible. The UP half of an OK press
+                // arrived right after we hid the controller and re-showed it
+                // for a moment (double fade-out). Own the UP half as well.
+                if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_ENTER ||
+                    event.keyCode == KeyEvent.KEYCODE_BUTTON_A
+                ) {
+                    return true
+                }
+            }
         }
         return super.dispatchKeyEvent(event)
     }
@@ -98,23 +125,164 @@ fun PlayerScreen(
     var interactionTick by remember { mutableStateOf(0) }
     var positionMs by remember { mutableStateOf(0L) }
     var durationMs by remember { mutableStateOf(0L) }
-    var audioDialog by remember { mutableStateOf(false) }
-    var subtitleDialog by remember { mutableStateOf(false) }
+    var settingsDialog by remember { mutableStateOf(false) }
     var loadFailed by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf(false) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var forceHidden by remember { mutableStateOf(false) }
+    val playerViewFocusRequester = remember { FocusRequester() }
 
-    // Back: close a dialog first, then hide controls, and only exit when the
-    // player UI is already hidden.
-    BackHandler(enabled = true) {
-        when {
-            audioDialog -> audioDialog = false
-            subtitleDialog -> subtitleDialog = false
-            controlsVisible -> {
+    fun showControlsNow() {
+        forceHidden = false
+        controlsVisible = true
+        interactionTick++
+        // With controllerAutoShow=false Media3 never treats the controller as
+        // "show indefinitely", so manage the timeout ourselves: paused shows
+        // stay until the user acts, playing shows hide after 5 s.
+        playerViewRef?.controllerShowTimeoutMs = if (player.isPlaying) 5_000 else 0
+        playerViewRef?.showController()
+    }
+
+    fun hideControlsNow() {
+        forceHidden = true
+        controlsVisible = false
+        playerViewRef?.hideController()
+        playerViewRef?.post {
+            if (forceHidden) {
                 playerViewRef?.hideController()
                 controlsVisible = false
             }
-            else -> onClose()
         }
+        // Safety net against any transient re-show in the first frames after
+        // the hide animation (no-op when the user already re-opened controls).
+        playerViewRef?.postDelayed({
+            if (forceHidden) {
+                playerViewRef?.hideController()
+                controlsVisible = false
+            }
+        }, 150)
+        playerViewFocusRequester.requestFocus()
+    }
+
+    fun hideSettingsByContentDescription(parent: View) {
+        if (parent is ImageView) {
+            val description = parent.contentDescription?.toString().orEmpty()
+            if (description.equals("Settings", ignoreCase = true) ||
+                description.equals("Ustawienia", ignoreCase = true)
+            ) {
+                parent.visibility = View.GONE
+                Log.d("BobrnikujKeys", "native settings gear hidden (by description)")
+            }
+        }
+        if (parent is ViewGroup) {
+            for (i in 0 until parent.childCount) {
+                hideSettingsByContentDescription(parent.getChildAt(i))
+            }
+        }
+    }
+
+    fun hideNativeSettingsButton() {
+        val view = playerViewRef ?: return
+        val id = view.resources.getIdentifier("exo_settings", "id", "androidx.media3.ui")
+        if (id != 0) {
+            val button = view.findViewById<View>(id)
+            if (button != null && button.visibility != View.GONE) {
+                button.visibility = View.GONE
+                Log.d("BobrnikujKeys", "native settings gear hidden")
+            }
+        }
+        hideSettingsByContentDescription(view)
+    }
+
+    fun handleBack() {
+        when {
+            closing -> Log.d("BobrnikujKeys", "handleBack ignored: closing")
+            settingsDialog -> {
+                Log.d("BobrnikujKeys", "handleBack: close settings dialog")
+                settingsDialog = false
+            }
+            controlsVisible -> {
+                Log.d("BobrnikujKeys", "handleBack: hide controls")
+                hideControlsNow()
+            }
+            else -> {
+                Log.d("BobrnikujKeys", "handleBack: close player")
+                closing = true
+                onClose()
+            }
+        }
+    }
+
+    // Activity-level fallback for remotes/boxes where focus is lost after the
+    // controller hides. It only acts while the player is actually visible.
+    fun handleActivityKey(keyCode: Int): Boolean = when (keyCode) {
+        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, KeyEvent.KEYCODE_BUTTON_B -> {
+            handleBack()
+            true
+        }
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_BUTTON_A -> {
+            val wasHidden = !controlsVisible
+            if (wasHidden) {
+                if (player.isPlaying) player.pause()
+                Log.d("BobrnikujKeys", "ok hidden -> pause + show controls")
+                showControlsNow()
+            } else {
+                // Stop keeps the player visible; play hides it immediately.
+                if (player.isPlaying) {
+                    player.pause()
+                    Log.d("BobrnikujKeys", "ok visible -> pause (controls stay)")
+                    showControlsNow()
+                } else {
+                    player.play()
+                    Log.d("BobrnikujKeys", "ok visible -> play (controls hide)")
+                    hideControlsNow()
+                }
+            }
+            true
+        }
+        KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+        KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+            val wasHidden = !controlsVisible
+            if (wasHidden) {
+                showControlsNow()
+            } else {
+                playerViewFocusRequester.requestFocus()
+            }
+            wasHidden
+        }
+        else -> false
+    }
+    val currentActivityKeyHandler by rememberUpdatedState { code: Int ->
+        handleActivityKey(code)
+    }
+
+    DisposableEffect(Unit) {
+        PlayerKeyDispatch.onKeyDown = { currentActivityKeyHandler(it) }
+        PlayerKeyDispatch.setBackHandler { handleBack() }
+        onDispose {
+            PlayerKeyDispatch.onKeyDown = null
+            PlayerKeyDispatch.setBackHandler(null)
+        }
+    }
+
+    // Media3 re-shows the settings gear on various events; keep it hidden.
+    // The same loop also stomps any stray re-show of the controller while
+    // we forced it hidden (belt and braces on top of controllerAutoShow=false).
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            hideNativeSettingsButton()
+            if (forceHidden) {
+                playerViewRef?.hideController()
+                controlsVisible = false
+            }
+        }
+    }
+
+    // The player is rendered outside NavHost, so this is the only Back
+    // handler while it is visible.
+    BackHandler(enabled = true) {
+        handleBack()
     }
 
     LaunchedEffect(Unit) {
@@ -134,7 +302,26 @@ fun PlayerScreen(
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_READY) ready = true
+                if (state == Player.STATE_READY) {
+                    // controllerAutoShow is off, so Media3 no longer reveals the
+                    // controller on its own. Show it explicitly only on the very
+                    // first READY so the session starts with controls visible.
+                    val firstReady = !ready
+                    ready = true
+                    if (firstReady && !forceHidden) {
+                        playerViewRef?.showController()
+                        controlsVisible = true
+                    }
+                }
+                hideNativeSettingsButton()
+            }
+
+            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                hideNativeSettingsButton()
+            }
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                hideNativeSettingsButton()
             }
         }
         player.addListener(listener)
@@ -181,11 +368,12 @@ fun PlayerScreen(
     // Hide the top bar at the same time as the native bottom controls.
     LaunchedEffect(controlsVisible, interactionTick, ready) {
         if (!controlsVisible || !ready) return@LaunchedEffect
+        // While paused the controls stay visible until the user acts.
+        if (!player.isPlaying) return@LaunchedEffect
         val timeoutMs = (playerViewRef?.controllerShowTimeoutMs ?: 5_000).coerceAtLeast(1_000)
         delay(timeoutMs.toLong())
         if (player.isPlaying) {
-            playerViewRef?.hideController()
-            controlsVisible = false
+            hideControlsNow()
         }
     }
 
@@ -202,34 +390,71 @@ fun PlayerScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         AndroidView(
             factory = { ctx ->
-                BobrPlayerView(ctx) { event ->
-                    if (!controlsVisible) {
-                        when (event.keyCode) {
-                            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                                // First OK pauses, the next one resumes, without
-                                // forcing the player controls to appear.
-                                if (player.isPlaying) player.pause() else player.play()
-                                true
+                BobrPlayerView(
+                    ctx,
+                    onKeyDown = { event ->
+                        if (!controlsVisible) {
+                            when (event.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                                KeyEvent.KEYCODE_BUTTON_A -> {
+                                    // Hidden: OK opens the player UI and pauses.
+                                    if (player.isPlaying) player.pause()
+                                    Log.d("BobrnikujKeys", "ok hidden -> pause + show controls")
+                                    showControlsNow()
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    // One arrow press reveals both bars.
+                                    showControlsNow()
+                                    true
+                                }
+                                else -> {
+                                    interactionTick++
+                                    false
+                                }
                             }
-                            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
-                            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                // One arrow press is enough to reveal both bars.
-                                controlsVisible = true
-                                interactionTick++
-                                playerViewRef?.showController()
-                                true
+                        } else {
+                            when (event.keyCode) {
+                                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER,
+                                KeyEvent.KEYCODE_BUTTON_A -> {
+                                    // Visible: stop keeps it visible, play hides it.
+                                    if (player.isPlaying) {
+                                        player.pause()
+                                        Log.d("BobrnikujKeys", "ok visible -> pause (controls stay)")
+                                        showControlsNow()
+                                    } else {
+                                        player.play()
+                                        Log.d("BobrnikujKeys", "ok visible -> play (controls hide)")
+                                        hideControlsNow()
+                                    }
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN,
+                                KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    interactionTick++
+                                    false
+                                }
+                                else -> {
+                                    interactionTick++
+                                    false
+                                }
                             }
-                            else -> false
                         }
-                    } else {
-                        interactionTick++
-                        false
-                    }
-                }.apply {
+                    },
+                    onBackKey = { handleBack() },
+                ).apply {
                     playerViewRef = this
                     useController = true
+                    // Never let Media3 reveal controls on playback events
+                    // (start/pause/buffer transitions). We show/hide them
+                    // explicitly, so OK->play hides them for good.
+                    controllerAutoShow = false
                     this.player = player
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+                    // Native gear is redundant: tracks are selected in our
+                    // single custom settings button.
+                    hideNativeSettingsButton()
                     subtitleView?.setStyle(
                         CaptionStyleCompat(
                             android.graphics.Color.WHITE,
@@ -244,13 +469,24 @@ fun PlayerScreen(
                     setControllerVisibilityListener(
                         object : PlayerView.ControllerVisibilityListener {
                             override fun onVisibilityChanged(visibility: Int) {
-                                controlsVisible = visibility == View.VISIBLE
+                                if (forceHidden) {
+                                    playerViewRef?.post {
+                                        if (forceHidden) {
+                                            playerViewRef?.hideController()
+                                            controlsVisible = false
+                                        }
+                                    }
+                                } else {
+                                    controlsVisible = visibility == View.VISIBLE
+                                }
                             }
                         }
                     )
                 }
             },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .focusRequester(playerViewFocusRequester),
         )
 
         if (controlsVisible) {
@@ -269,51 +505,27 @@ fun PlayerScreen(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                Text(
-                    text = "${formatPosition(positionMs)} / ${formatPosition(durationMs)}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(end = 24.dp),
-                )
                 Button(
-                    onClick = { audioDialog = true },
-                    colors = topBarButtonColors(),
-                    modifier = Modifier.padding(end = 8.dp),
-                ) {
-                    Text(stringResource(R.string.player_audio_track))
-                }
-                Button(
-                    onClick = { subtitleDialog = true },
+                    onClick = { settingsDialog = true },
                     colors = topBarButtonColors(),
                 ) {
-                    Text(stringResource(R.string.player_subtitles))
+                    Image(
+                        painter = painterResource(R.drawable.ic_settings),
+                        contentDescription = stringResource(R.string.player_settings),
+                        modifier = Modifier.size(20.dp),
+                        colorFilter = ColorFilter.tint(BobrDarkText),
+                    )
                 }
             }
         }
 
-        if (audioDialog) {
-            TrackOverlay(
-                title = stringResource(R.string.player_audio_track),
-                tracks = controller.audioTracks(),
-                onSelect = { id ->
-                    controller.selectTrack(C.TRACK_TYPE_AUDIO, id)
-                    audioDialog = false
-                },
-                onClose = { audioDialog = false },
-            )
-        }
-        if (subtitleDialog) {
-            val subtitleTracks = controller.subtitleTracks()
-            TrackOverlay(
-                title = stringResource(R.string.player_subtitles),
-                tracks = subtitleTracks,
-                extraOffOption = true,
-                offSelected = subtitleTracks.none { it.isSelected },
-                onSelect = { id ->
-                    controller.selectTrack(C.TRACK_TYPE_TEXT, id)
-                    subtitleDialog = false
-                },
-                onClose = { subtitleDialog = false },
+        if (settingsDialog) {
+            PlayerSettingsDialog(
+                audioTracks = controller.audioTracks(),
+                subtitleTracks = controller.subtitleTracks(),
+                onAudioSelected = { id -> controller.selectTrack(C.TRACK_TYPE_AUDIO, id) },
+                onSubtitleSelected = { id -> controller.selectTrack(C.TRACK_TYPE_TEXT, id) },
+                onClose = { settingsDialog = false },
             )
         }
     }
@@ -329,63 +541,53 @@ private fun topBarButtonColors() = ButtonDefaults.colors(
     pressedContentColor = BobrDarkText,
 )
 
-private data class TrackEntry(
-    val key: String,
-    val label: String,
-    val selected: Boolean,
-    val onSelect: () -> Unit,
-)
-
 /**
- * Compact, focus-trapping track chooser. A Dialog uses its own window, so the
- * D-pad can never escape to the player buttons behind it.
+ * Compact settings panel with audio and subtitle choices in one place.
+ * It uses a Dialog window, so D-pad focus cannot escape to the player.
  */
 @Composable
-private fun TrackOverlay(
-    title: String,
-    tracks: List<PlayerTrack>,
-    onSelect: (String?) -> Unit,
+private fun PlayerSettingsDialog(
+    audioTracks: List<PlayerTrack>,
+    subtitleTracks: List<PlayerTrack>,
+    onAudioSelected: (String) -> Unit,
+    onSubtitleSelected: (String?) -> Unit,
     onClose: () -> Unit,
-    extraOffOption: Boolean = false,
-    offSelected: Boolean = false,
 ) {
-    val offLabel = stringResource(R.string.player_off)
-    val entries = buildList {
-        if (extraOffOption) {
-            add(
-                TrackEntry(
-                    key = "off",
-                    label = offLabel,
-                    selected = offSelected,
-                    onSelect = { onSelect(null) },
-                )
-            )
-        }
-        tracks.forEach { track ->
-            add(
-                TrackEntry(
-                    key = track.id,
-                    label = track.label,
-                    selected = track.isSelected,
-                    onSelect = { onSelect(track.id) },
-                )
-            )
-        }
+    var selectedAudioId by remember(audioTracks) {
+        mutableStateOf(audioTracks.firstOrNull { it.isSelected }?.id)
+    }
+    var selectedSubtitleId by remember(subtitleTracks) {
+        mutableStateOf(subtitleTracks.firstOrNull { it.isSelected }?.id)
     }
     val initialFocus = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    val focusIndex = entries.indexOfFirst { it.selected }.takeIf { it >= 0 } ?: 0
+    val audioFocusId = audioTracks.firstOrNull { it.id == selectedAudioId }?.id
+        ?: audioTracks.firstOrNull()?.id
+    val subtitleFocusId = subtitleTracks.firstOrNull { it.id == selectedSubtitleId }?.id
+    val focusLazyIndex = when {
+        audioFocusId != null -> {
+            val local = audioTracks.indexOfFirst { it.id == audioFocusId }
+            1 + local.coerceAtLeast(0)
+        }
+        subtitleFocusId != null -> {
+            val local = subtitleTracks.indexOfFirst { it.id == subtitleFocusId }
+            if (audioTracks.isNotEmpty()) {
+                1 + audioTracks.size + 2 + local.coerceAtLeast(0)
+            } else {
+                2 + local.coerceAtLeast(0)
+            }
+        }
+        else -> if (audioTracks.isNotEmpty()) 1 + audioTracks.size + 1 else 1
+    }
 
     Dialog(
         onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         LaunchedEffect(Unit) {
-            if (entries.isNotEmpty()) {
-                runCatching { listState.scrollToItem(focusIndex) }
-                delay(80)
-                runCatching { initialFocus.requestFocus() }
-            }
+            runCatching { listState.scrollToItem(focusLazyIndex) }
+            delay(80)
+            runCatching { initialFocus.requestFocus() }
         }
         Box(
             modifier = Modifier
@@ -396,13 +598,13 @@ private fun TrackOverlay(
             Surface(
                 modifier = Modifier
                     .width(520.dp)
-                    .heightIn(max = 560.dp),
+                    .heightIn(max = 500.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = SurfaceDefaults.colors(containerColor = BobrSurface),
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     Text(
-                        text = title,
+                        text = stringResource(R.string.player_settings),
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(bottom = 12.dp),
@@ -411,16 +613,54 @@ private fun TrackOverlay(
                         state = listState,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 380.dp),
+                            .heightIn(max = 340.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(entries.size, key = { entries[it].key }) { index ->
-                            val entry = entries[index]
+                        if (audioTracks.isNotEmpty()) {
+                            item(key = "audio_header") {
+                                SectionHeader(stringResource(R.string.player_audio_track))
+                            }
+                            items(audioTracks, key = { "audio_${it.id}" }) { track ->
+                                TrackOption(
+                                    label = track.label,
+                                    selected = track.id == selectedAudioId,
+                                    focusRequester = if (track.id == audioFocusId) {
+                                        initialFocus
+                                    } else null,
+                                    onClick = {
+                                        selectedAudioId = track.id
+                                        onAudioSelected(track.id)
+                                    },
+                                )
+                            }
+                        }
+                        item(key = "subtitle_header") {
+                            SectionHeader(stringResource(R.string.player_subtitles))
+                        }
+                        item(key = "subtitle_off") {
                             TrackOption(
-                                label = entry.label,
-                                selected = entry.selected,
-                                focusRequester = if (index == focusIndex) initialFocus else null,
-                                onClick = entry.onSelect,
+                                label = stringResource(R.string.player_off),
+                                selected = selectedSubtitleId == null,
+                                focusRequester = if (audioFocusId == null &&
+                                    subtitleFocusId == null
+                                ) initialFocus else null,
+                                onClick = {
+                                    selectedSubtitleId = null
+                                    onSubtitleSelected(null)
+                                },
+                            )
+                        }
+                        items(subtitleTracks, key = { "subtitle_${it.id}" }) { track ->
+                            TrackOption(
+                                label = track.label,
+                                selected = track.id == selectedSubtitleId,
+                                focusRequester = if (audioFocusId == null &&
+                                    track.id == subtitleFocusId
+                                ) initialFocus else null,
+                                onClick = {
+                                    selectedSubtitleId = track.id
+                                    onSubtitleSelected(track.id)
+                                },
                             )
                         }
                     }
@@ -428,6 +668,16 @@ private fun TrackOverlay(
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+    )
 }
 
 /** Selected/focused rows use the same high-contrast accent as Settings. */
@@ -449,6 +699,7 @@ private fun TrackOption(
                 if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier
             )
             .onFocusChanged { focused = it.isFocused },
+        scale = CardDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.98f),
         colors = CardDefaults.colors(
             containerColor = if (selected) BobrAccent else MaterialTheme.colorScheme.surface,
             contentColor = textColor,
@@ -465,7 +716,7 @@ private fun TrackOption(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 14.dp),
+                .padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(

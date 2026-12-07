@@ -83,6 +83,7 @@
 
     <string name="player_audio_track">Ścieżka dźwiękowa</string>
     <string name="player_subtitles">Napisy</string>
+    <string name="player_settings">Ustawienia odtwarzania</string>
     <string name="player_off">Wyłączone</string>
     <string name="player_resume">Wznowić od %1$s?</string>
     <string name="player_resume_yes">Wznów</string>

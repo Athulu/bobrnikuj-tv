@@ -2,6 +2,8 @@ package pl.bobrnikuj.tv.playback
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionOverride
@@ -59,13 +61,16 @@ class PlayerController(
 
     suspend fun saveState() {
         val key = mediaKey ?: return
-        val state = PlaybackStateEntity(
-            mediaKey = key,
-            positionMs = resumePosition(),
-            durationMs = runCatching { player.duration }.getOrDefault(0L),
-            audioTrackId = selectedTrackId(C.TRACK_TYPE_AUDIO),
-            subtitleTrackId = selectedTrackId(C.TRACK_TYPE_TEXT),
-        )
+        // Media3 requires all player access on the main thread.
+        val state = withContext(Dispatchers.Main.immediate) {
+            PlaybackStateEntity(
+                mediaKey = key,
+                positionMs = resumePosition(),
+                durationMs = runCatching { player.duration }.getOrDefault(0L),
+                audioTrackId = selectedTrackId(C.TRACK_TYPE_AUDIO),
+                subtitleTrackId = selectedTrackId(C.TRACK_TYPE_TEXT),
+            )
+        }
         withContext(Dispatchers.IO) { db.playbackStateDao().upsert(state) }
     }
 
@@ -174,6 +179,11 @@ class PlayerController(
     }
 
     fun release() {
-        player.release()
+        val mainHandler = Handler(Looper.getMainLooper())
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            player.release()
+        } else {
+            mainHandler.post { player.release() }
+        }
     }
 }

@@ -90,6 +90,7 @@
     <!-- Player -->
     <string name="player_audio_track">Audio track</string>
     <string name="player_subtitles">Subtitles</string>
+    <string name="player_settings">Playback settings</string>
     <string name="player_off">Off</string>
     <string name="player_resume">Resume from %1$s?</string>
     <string name="player_resume_yes">Resume</string>
