@@ -88,12 +88,17 @@ class SessionManager(
     private val config: AppConfig,
     private val libraryCache: pl.bobrnikuj.tv.data.LibraryCacheStore,
     private val onLogout: () -> Unit,
+    private val reconnectScope: CoroutineScope,
 ) {
     private val _state = MutableStateFlow<SessionState>(SessionState.SignedOut)
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     suspend fun tryAutoLogin(): Boolean {
         if (_state.value is SessionState.SignedIn) return true
+        return doAutoLogin()
+    }
+
+    private suspend fun doAutoLogin(): Boolean {
         // 1) Credentials saved on the device (e.g. after a manual sign-in with
         //    a different account) win over build-time defaults.
         val creds = settings.loadCredentials()
@@ -114,6 +119,20 @@ class SessionManager(
         //    fresh install with nothing saved yet.
         if (config.hasCredentials) return login(config.username, config.password).isSuccess
         return false
+    }
+
+    /**
+     * Called when the chomikuj session expired. Keeps the SignedIn state while
+     * a re-login with stored/build-time credentials is attempted, so the login
+     * screen never flashes for a remembered user.
+     */
+    fun onAuthFailure() {
+        client.clearSession()
+        reconnectScope.launch {
+            if (!doAutoLogin()) {
+                _state.value = SessionState.SignedOut
+            }
+        }
     }
 
     suspend fun login(username: String, password: String): Result<String> = runCatching {
@@ -156,7 +175,7 @@ class AppContainer(context: BobrnikujApp) {
         private set
 
     val session: ChomikujSession = ChomikujSession(chomikujClient, settings, onSessionLost = {
-        appScope.launch { sessionManager.logout() }
+        sessionManager.onAuthFailure()
     })
 
     val sessionManager: SessionManager =
@@ -167,6 +186,7 @@ class AppContainer(context: BobrnikujApp) {
             config = config,
             libraryCache = libraryCache,
             onLogout = { librarySyncedThisProcess = false },
+            reconnectScope = appScope,
         )
 
     val tmdb = TmdbClient(http) {
@@ -181,6 +201,20 @@ class AppContainer(context: BobrnikujApp) {
 
     /** Image URLs already queued for prefetch; survives Home recompositions. */
     val prefetchedImageUrls: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    // UI selection state that must survive player open/close even when the
+    // composition is recreated (used for Back focus restoration).
+    @Volatile
+    var lastSelectedMovieId: Long? = null
+
+    @Volatile
+    var lastPlayedDownloadId: Long? = null
+
+    @Volatile
+    var lastSelectedEpisode: Pair<Long, Long>? = null
+
+    @Volatile
+    var lastHomeTabName: String? = null
 
     val downloadsDir: File =
         File(context.getExternalFilesDir(null) ?: context.filesDir, "downloads")

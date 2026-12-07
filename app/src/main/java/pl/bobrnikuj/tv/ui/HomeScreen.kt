@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -35,9 +37,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -49,6 +58,7 @@ import androidx.tv.material3.CardDefaults
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -91,15 +101,31 @@ fun HomeScreen(
     val downloads by container.downloadManager.items.collectAsState()
     val scope = rememberCoroutineScope()
 
-    var tab by rememberSaveable { mutableStateOf(HomeTab.MOVIES) }
+    var tab by rememberSaveable {
+        mutableStateOf(
+            container.lastHomeTabName?.let { name ->
+                runCatching { HomeTab.valueOf(name) }.getOrNull()
+            } ?: HomeTab.MOVIES
+        )
+    }
     var library by remember { mutableStateOf<Library?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var syncing by remember { mutableStateOf(false) }
+    var moviesFocusFirstTick by remember { mutableStateOf(0) }
+    var seriesFocusFirstTick by remember { mutableStateOf(0) }
+    var lastSelectedMovieId by remember { mutableStateOf(container.lastSelectedMovieId) }
     val seriesMetas = remember { mutableStateMapOf<String, SeriesMeta>() }
     val movieMetas = remember { mutableStateMapOf<String, MovieMeta>() }
     val metadataMutex = remember { Mutex() }
     val prefetchMutex = remember { Mutex() }
+    val headerFocus = remember { List(5) { FocusRequester() } }
+
+    fun setTab(selected: HomeTab) {
+        tab = selected
+        container.lastHomeTabName = selected.name
+        loadError = null
+    }
 
     val lang = if (settings.language == AppLanguage.POLISH) "pl-PL" else "en"
     val effectiveTmdbKey = settings.tmdbApiKey.ifBlank { container.config.tmdbApiKey }
@@ -200,7 +226,7 @@ fun HomeScreen(
             container.appScope.launch { prefetchArtwork(fresh, lang) }
         } catch (e: ChomikujApiException) {
             if (e.isAuth) {
-                container.sessionManager.logout()
+                    container.sessionManager.onAuthFailure()
             } else {
                 loadError = context.getString(R.string.library_error)
             }
@@ -252,10 +278,8 @@ fun HomeScreen(
         AppHeader(
             selected = tab,
             syncing = syncing,
-            onSelect = { selected ->
-                tab = selected
-                loadError = null
-            },
+            focusRequesters = headerFocus,
+            onSelect = ::setTab,
             onRefresh = { scope.launch { syncWithChomikuj() } },
         )
 
@@ -267,7 +291,20 @@ fun HomeScreen(
                 metas = movieMetas,
                 downloads = downloads,
                 onRetry = { scope.launch { syncWithChomikuj() } },
+                focusFirstTick = moviesFocusFirstTick,
+                focusMovieId = lastSelectedMovieId,
+                onEdgeLeft = {
+                    setTab(HomeTab.DOWNLOADS)
+                    headerFocus[2].requestFocus()
+                },
+                onEdgeRight = {
+                    seriesFocusFirstTick++
+                    setTab(HomeTab.SERIES)
+                    headerFocus[1].requestFocus()
+                },
                 onVideoClick = { video ->
+                    lastSelectedMovieId = video.fileId
+                    container.lastSelectedMovieId = video.fileId
                     onVideoClicked(
                         container = container,
                         video = video,
@@ -283,10 +320,32 @@ fun HomeScreen(
                 series = library?.series ?: emptyList(),
                 metas = seriesMetas,
                 onRetry = { scope.launch { syncWithChomikuj() } },
+                focusFirstTick = seriesFocusFirstTick,
+                onEdgeLeft = {
+                    moviesFocusFirstTick++
+                    setTab(HomeTab.MOVIES)
+                    headerFocus[0].requestFocus()
+                },
+                onEdgeRight = {
+                    setTab(HomeTab.DOWNLOADS)
+                    headerFocus[2].requestFocus()
+                },
                 onOpenSeries = onOpenSeries,
             )
             HomeTab.DOWNLOADS -> DownloadsScreen(
-                onPlay = { fileId, name -> onPlay(fileId, name) },
+                onPlay = { fileId, name ->
+                    container.lastPlayedDownloadId = fileId
+                    onPlay(fileId, name)
+                },
+                onEdgeLeft = {
+                    seriesFocusFirstTick++
+                    setTab(HomeTab.SERIES)
+                    headerFocus[1].requestFocus()
+                },
+                onEdgeRight = {
+                    setTab(HomeTab.SETTINGS)
+                    headerFocus[4].requestFocus()
+                },
             )
             HomeTab.SETTINGS -> SettingsScreen()
         }
@@ -297,6 +356,7 @@ fun HomeScreen(
 private fun AppHeader(
     selected: HomeTab,
     syncing: Boolean,
+    focusRequesters: List<FocusRequester>,
     onSelect: (HomeTab) -> Unit,
     onRefresh: () -> Unit,
 ) {
@@ -323,13 +383,31 @@ private fun AppHeader(
         )
         Spacer(Modifier.width(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NavItem(stringResource(R.string.tab_movies), selected == HomeTab.MOVIES) {
+            NavItem(
+                label = stringResource(R.string.tab_movies),
+                selected = selected == HomeTab.MOVIES,
+                focusRequester = focusRequesters[0],
+                wrapLeft = focusRequesters[4],
+                wrapRight = null,
+            ) {
                 onSelect(HomeTab.MOVIES)
             }
-            NavItem(stringResource(R.string.tab_series), selected == HomeTab.SERIES) {
+            NavItem(
+                label = stringResource(R.string.tab_series),
+                selected = selected == HomeTab.SERIES,
+                focusRequester = focusRequesters[1],
+                wrapLeft = null,
+                wrapRight = null,
+            ) {
                 onSelect(HomeTab.SERIES)
             }
-            NavItem(stringResource(R.string.tab_downloads), selected == HomeTab.DOWNLOADS) {
+            NavItem(
+                label = stringResource(R.string.tab_downloads),
+                selected = selected == HomeTab.DOWNLOADS,
+                focusRequester = focusRequesters[2],
+                wrapLeft = null,
+                wrapRight = focusRequesters[3],
+            ) {
                 onSelect(HomeTab.DOWNLOADS)
             }
         }
@@ -340,6 +418,9 @@ private fun AppHeader(
             selected = false,
             busy = syncing,
             selectOnFocus = false,
+            focusRequester = focusRequesters[3],
+            wrapLeft = null,
+            wrapRight = null,
             onClick = onRefresh,
         )
         Spacer(Modifier.width(8.dp))
@@ -349,6 +430,9 @@ private fun AppHeader(
             selected = selected == HomeTab.SETTINGS,
             busy = false,
             selectOnFocus = true,
+            focusRequester = focusRequesters[4],
+            wrapLeft = null,
+            wrapRight = focusRequesters[0],
             onClick = { onSelect(HomeTab.SETTINGS) },
         )
     }
@@ -356,14 +440,37 @@ private fun AppHeader(
 
 /** Moving the D-pad onto a nav item selects it immediately; OK is optional. */
 @Composable
-private fun NavItem(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun NavItem(
+    label: String,
+    selected: Boolean,
+    focusRequester: FocusRequester,
+    wrapLeft: FocusRequester?,
+    wrapRight: FocusRequester?,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
     Card(
         onClick = onClick,
-        modifier = Modifier.onFocusChanged { focus ->
-            if (focus.isFocused) onClick()
-        },
-        colors = navColors(selected),
+        modifier = Modifier
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    if (event.key == Key.DirectionLeft && wrapLeft != null) {
+                        wrapLeft.requestFocus()
+                        true
+                    } else if (event.key == Key.DirectionRight && wrapRight != null) {
+                        wrapRight.requestFocus()
+                        true
+                    } else false
+                } else false
+            }
+            .onFocusChanged { focus ->
+                focused = focus.isFocused
+                if (focus.isFocused) onClick()
+            },
+        colors = navColors(selected, focused),
         border = CardDefaults.border(
+            border = androidx.tv.material3.Border.None,
             focusedBorder = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(2.dp, BobrFocus),
                 inset = 1.dp,
@@ -388,17 +495,35 @@ private fun HeaderIcon(
     selected: Boolean,
     busy: Boolean,
     selectOnFocus: Boolean,
+    focusRequester: FocusRequester,
+    wrapLeft: FocusRequester?,
+    wrapRight: FocusRequester?,
     onClick: () -> Unit,
 ) {
+    var focused by remember { mutableStateOf(false) }
     Card(
         onClick = onClick,
         modifier = Modifier
             .size(42.dp)
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type == KeyEventType.KeyDown) {
+                    if (event.key == Key.DirectionLeft && wrapLeft != null) {
+                        wrapLeft.requestFocus()
+                        true
+                    } else if (event.key == Key.DirectionRight && wrapRight != null) {
+                        wrapRight.requestFocus()
+                        true
+                    } else false
+                } else false
+            }
             .onFocusChanged { focus ->
+                focused = focus.isFocused
                 if (focus.isFocused && selectOnFocus) onClick()
             },
-        colors = navColors(selected),
+        colors = navColors(selected, focused),
         border = CardDefaults.border(
+            border = androidx.tv.material3.Border.None,
             focusedBorder = androidx.tv.material3.Border(
                 border = androidx.compose.foundation.BorderStroke(2.dp, BobrFocus),
                 inset = 1.dp,
@@ -410,7 +535,8 @@ private fun HeaderIcon(
                 CircularProgressIndicator(
                     modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = if (selected) Color(0xFF17110D) else BobrTextPrimary,
+                    color = if (focused) Color(0xFF17110D) else
+                        if (selected) BobrFocus else BobrTextPrimary,
                 )
             } else {
                 Image(
@@ -427,25 +553,17 @@ private fun HeaderIcon(
 }
 
 @Composable
-private fun navColors(selected: Boolean) = if (selected) {
-    CardDefaults.colors(
-        containerColor = BobrAccent,
-        contentColor = Color(0xFF17110D),
-        focusedContainerColor = BobrAccent,
-        focusedContentColor = Color(0xFF17110D),
-        pressedContainerColor = BobrFocus,
-        pressedContentColor = Color(0xFF17110D),
-    )
-} else {
-    CardDefaults.colors(
-        containerColor = BobrSurfaceHigh,
-        contentColor = BobrTextPrimary,
-        focusedContainerColor = BobrAccent,
-        focusedContentColor = Color(0xFF17110D),
-        pressedContainerColor = BobrFocus,
-        pressedContentColor = Color(0xFF17110D),
-    )
-}
+private fun navColors(selected: Boolean, focused: Boolean) = CardDefaults.colors(
+    containerColor = if (selected || focused) BobrAccent else BobrSurfaceHigh,
+    contentColor = when {
+        selected || focused -> Color(0xFF17110D)
+        else -> BobrTextPrimary
+    },
+    focusedContainerColor = BobrAccent,
+    focusedContentColor = Color(0xFF17110D),
+    pressedContainerColor = BobrFocus,
+    pressedContentColor = Color(0xFF17110D),
+)
 
 fun onVideoClicked(
     container: pl.bobrnikuj.tv.AppContainer,
@@ -492,23 +610,68 @@ private fun MoviesTab(
     metas: Map<String, MovieMeta>,
     downloads: List<DownloadItem>,
     onRetry: () -> Unit,
+    focusFirstTick: Int,
+    focusMovieId: Long?,
+    onEdgeLeft: () -> Unit,
+    onEdgeRight: () -> Unit,
     onVideoClick: (VideoFile) -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    val focusRequesters = remember(movies) { movies.map { FocusRequester() } }
+    val scope = rememberCoroutineScope()
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(movies) {
+        if (!initialFocusDone && movies.isNotEmpty() &&
+            focusMovieId == null && focusFirstTick == 0
+        ) {
+            initialFocusDone = true
+            delay(80)
+            runCatching { focusRequesters.first().requestFocus() }
+        }
+    }
+    LaunchedEffect(focusFirstTick) {
+        if (focusFirstTick > 0 && movies.isNotEmpty()) {
+            gridState.scrollToItem(0)
+            delay(40)
+            runCatching { focusRequesters.first().requestFocus() }
+        }
+    }
+    LaunchedEffect(movies, focusMovieId) {
+        val selectedIndex = movies.indexOfFirst { it.file.fileId == focusMovieId }
+        if (selectedIndex >= 0) {
+            gridState.scrollToItem(selectedIndex)
+            delay(40)
+            runCatching { focusRequesters[selectedIndex].requestFocus() }
+        }
+    }
     LibraryContent(loading = loading, error = error, empty = movies.isEmpty(), onRetry = onRetry) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 270.dp),
+            columns = GridCells.Fixed(3),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 36.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(movies, key = { it.file.fileId }) { movie ->
+            itemsIndexed(movies, key = { _, movie -> movie.file.fileId }) { index, movie ->
                 val meta = metas[TitleNormalizer.normalize(movie.file.name)]
                 val download = downloads.firstOrNull { it.fileId == movie.file.fileId }
                 MovieCard(
                     movie = movie,
                     meta = meta,
                     download = download,
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[index])
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            if (event.key == Key.DirectionRight && index % 3 == 2) {
+                                onEdgeRight()
+                                true
+                            } else if (event.key == Key.DirectionLeft && index % 3 == 0) {
+                                onEdgeLeft()
+                                true
+                            } else false
+                        },
                     onClick = { onVideoClick(movie.file) },
                 )
             }
@@ -523,18 +686,56 @@ private fun SeriesTab(
     series: List<Series>,
     metas: Map<String, SeriesMeta>,
     onRetry: () -> Unit,
+    focusFirstTick: Int,
+    onEdgeLeft: () -> Unit,
+    onEdgeRight: () -> Unit,
     onOpenSeries: (Long) -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    val focusRequesters = remember(series) { series.map { FocusRequester() } }
+    val scope = rememberCoroutineScope()
+    var initialFocusDone by remember { mutableStateOf(false) }
+    LaunchedEffect(series) {
+        if (!initialFocusDone && series.isNotEmpty() && focusFirstTick == 0) {
+            initialFocusDone = true
+            delay(80)
+            runCatching { focusRequesters.first().requestFocus() }
+        }
+    }
+    LaunchedEffect(focusFirstTick) {
+        if (focusFirstTick > 0 && series.isNotEmpty()) {
+            gridState.scrollToItem(0)
+            delay(40)
+            runCatching { focusRequesters.first().requestFocus() }
+        }
+    }
     LibraryContent(loading = loading, error = error, empty = series.isEmpty(), onRetry = onRetry) {
         LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 270.dp),
+            columns = GridCells.Fixed(3),
+            state = gridState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 36.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            items(series, key = { it.folderId }) { show ->
-                SeriesCard(show = show, meta = metas[show.key], onClick = { onOpenSeries(show.folderId) })
+            itemsIndexed(series, key = { _, show -> show.folderId }) { index, show ->
+                SeriesCard(
+                    show = show,
+                    meta = metas[show.key],
+                    modifier = Modifier
+                        .focusRequester(focusRequesters[index])
+                        .onPreviewKeyEvent { event ->
+                            if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            if (event.key == Key.DirectionRight && index % 3 == 2) {
+                                onEdgeRight()
+                                true
+                            } else if (event.key == Key.DirectionLeft && index % 3 == 0) {
+                                onEdgeLeft()
+                                true
+                            } else false
+                        },
+                    onClick = { onOpenSeries(show.folderId) },
+                )
             }
         }
     }
@@ -578,6 +779,7 @@ private fun MovieCard(
     movie: Movie,
     meta: MovieMeta?,
     download: DownloadItem?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     LandscapeCard(
@@ -586,12 +788,18 @@ private fun MovieCard(
         backdropPath = meta?.backdropPath,
         posterPath = meta?.posterPath,
         download = download,
+        modifier = modifier,
         onClick = onClick,
     )
 }
 
 @Composable
-private fun SeriesCard(show: Series, meta: SeriesMeta?, onClick: () -> Unit) {
+private fun SeriesCard(
+    show: Series,
+    meta: SeriesMeta?,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val count = show.seasons.size
     LandscapeCard(
         title = meta?.title ?: show.name,
@@ -600,6 +808,7 @@ private fun SeriesCard(show: Series, meta: SeriesMeta?, onClick: () -> Unit) {
         backdropPath = meta?.backdropPath,
         posterPath = meta?.posterPath,
         download = null,
+        modifier = modifier,
         onClick = onClick,
     )
 }
@@ -612,6 +821,7 @@ private fun LandscapeCard(
     backdropPath: String?,
     posterPath: String?,
     download: DownloadItem?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val app = BobrnikujAppHolder.app
@@ -619,7 +829,7 @@ private fun LandscapeCard(
         ?: posterPath?.let { app?.container?.tmdb?.imageUrl(it, "w342") }
     Card(
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         // Instant focus feedback instead of scaling the whole artwork: much
         // smoother on low-power TV boxes (Mi Box / TV Stick class).
         scale = CardDefaults.scale(scale = 1f, focusedScale = 1f, pressedScale = 0.98f),
