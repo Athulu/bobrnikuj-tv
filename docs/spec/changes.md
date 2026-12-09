@@ -114,3 +114,8 @@
   player, so Back from the player returns focus to the exact downloaded row
   that was playing; entering the Downloads tab otherwise focuses the first
   row (no dead focus / extra remote press). Verified live on MiTV_AFMU0.
+- 2026-12-09 Screen awake during playback: TV devices drop into their Ambient
+  screensaver when the screen timeout expires and video rendering does not
+  count as user activity. The player now holds FLAG_KEEP_SCREEN_ON on the
+  activity window only while playback is running and releases it on
+  pause/end/close (official recommendation for Android TV video playback).

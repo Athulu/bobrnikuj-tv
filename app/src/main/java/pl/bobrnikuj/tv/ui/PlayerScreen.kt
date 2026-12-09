@@ -1,10 +1,13 @@
 package pl.bobrnikuj.tv.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.ImageView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
@@ -74,6 +77,12 @@ import pl.bobrnikuj.tv.ui.theme.BobrDarkText
 import pl.bobrnikuj.tv.ui.theme.BobrFocus
 import pl.bobrnikuj.tv.ui.theme.BobrSurface
 
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
 /** PlayerView that reports D-pad interaction so the custom bar can follow it. */
 private class BobrPlayerView(
     context: Context,
@@ -118,6 +127,7 @@ fun PlayerScreen(
     val scope = rememberCoroutineScope()
     val settings by container.settings.settings.collectAsState(initial = AppSettings())
     val player = controller.player
+    val activity = remember(context) { context.findActivity() }
 
     var ready by remember { mutableStateOf(false) }
     var started by remember { mutableStateOf(false) }
@@ -131,6 +141,19 @@ fun PlayerScreen(
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var forceHidden by remember { mutableStateOf(false) }
     val playerViewFocusRequester = remember { FocusRequester() }
+
+    // TV devices enter their Ambient screensaver when the screen timeout
+    // expires and video rendering does not count as user activity. Hold
+    // FLAG_KEEP_SCREEN_ON on the window only while playback is actually
+    // running, and release it on pause/end/close.
+    fun updateKeepScreenOn() {
+        val window = activity?.window ?: return
+        if (player.isPlaying) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
 
     fun showControlsNow() {
         forceHidden = false
@@ -301,6 +324,13 @@ fun PlayerScreen(
 
     DisposableEffect(Unit) {
         val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(
+                playWhenReady: Boolean,
+                reason: Int,
+            ) {
+                updateKeepScreenOn()
+            }
+
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
                     // controllerAutoShow is off, so Media3 no longer reveals the
@@ -314,6 +344,7 @@ fun PlayerScreen(
                     }
                 }
                 hideNativeSettingsButton()
+                updateKeepScreenOn()
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
@@ -327,6 +358,7 @@ fun PlayerScreen(
         player.addListener(listener)
         onDispose {
             player.removeListener(listener)
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             context.getSharedPreferences("bobrnikuj_playback", Context.MODE_PRIVATE)
                 .edit()
                 .remove("playing_file_id")
